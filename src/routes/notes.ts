@@ -1,6 +1,7 @@
 import { FastifyPluginAsyncTypebox, Type } from "@fastify/type-provider-typebox";
 import { ErrorSchema, Note, NoteSchema, EmptyResponse } from "../schema.js";
 import { HttpError } from "../error.js";
+import { pool } from "../db.js";
 
 
 export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
@@ -13,7 +14,8 @@ export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
             }
         },
         handler: async (request, reply) => {
-            return reply.status(200).send([...notes.values()]);
+            const res = await pool.query('SELECT id, text, created_at AS "createdAt" FROM notes ORDER BY created_at DESC, id DESC LIMIT 100');
+            return reply.status(200).send(res.rows);
         }
     });
 
