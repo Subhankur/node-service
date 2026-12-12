@@ -5,7 +5,6 @@ import { pool } from "../db.js";
 
 
 export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
-    const notes = new Map<string, Note>();
     
     app.get('/', {
         schema: {
@@ -14,7 +13,7 @@ export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
             }
         },
         handler: async (request, reply) => {
-            const res = await pool.query('SELECT id, text, created_at AS "createdAt" FROM notes ORDER BY created_at DESC, id DESC LIMIT 100');
+            const res = await pool.query('SELECT id, text, created_at FROM notes ORDER BY created_at DESC, id DESC LIMIT 100');
             return reply.status(200).send(res.rows);
         }
     });
@@ -31,13 +30,13 @@ export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
         handler: async (request, reply) => {
             const {id} = request.params;
 
-            const note = notes.get(id);
+            const res = await pool.query('SELECT id, text, created_at FROM notes WHERE id=$1', [id]);
 
-            if(!note) {
+            if(res.rows.length === 0) {
                 throw new HttpError(404, 'Note not Found');
             }
 
-            return reply.status(200).send(note);
+            return reply.status(200).send(res.rows[0]);
         }
     })
 
@@ -53,13 +52,11 @@ export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
         handler: async (request, reply) => {
             const {id} = request.params;
 
+            const res = await pool.query('DELETE FROM notes WHERE id=$1', [id]);
 
-            if(!notes.has(id)) {
+            if(res.rowCount === 0) {
                 throw new HttpError(404, 'Note not Found');
             }
-
-            notes.delete(id);
-
             return reply.status(204).send(null);
         }
     })
@@ -68,7 +65,8 @@ export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
         schema: {
             body: Type.Array(
                 Type.Object({
-                    text: Type.String({minLength: 1, maxLength: 1000})
+                    text: Type.String({minLength: 1, maxLength: 1000}),
+                    user_id: Type.String({format: 'uuid'})
                 }),
                 {minItems: 1, maxItems: 100}
             ),
@@ -79,18 +77,9 @@ export const notesRoutes: FastifyPluginAsyncTypebox = async (app) => {
         handler: async(request, reply) => {
             const {body} = request;
 
-            const newNotes = body.map(({text}) => {
-                const id = crypto.randomUUID();
-                const createdAt = new Date().toISOString();
-
-                const newNote = {id, text, createdAt};
-
-                notes.set(id, newNote);
-
-                return newNote;
-            });
+            const res = await pool.query('INSERT INTO notes (text, user_id) SELECT * FROM UNNEST($1::text[], $2::uuid[]) RETURNING id, text, created_at', [body.map(({text}) => text), body.map(({user_id}) => user_id)]);
             
-            
+            const newNotes = res.rows;
 
             return reply.status(201).send(newNotes);
         }
